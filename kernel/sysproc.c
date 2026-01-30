@@ -154,3 +154,145 @@ sys_trace(void)
   myproc()->tmask = mask;
   return 0;
 }
+
+#include "include/timer.h"
+uint64
+sys_times(void) {
+  uint64 addr;
+  argaddr(0, &addr);
+  struct tms tms;
+  tms.utime = tms.stime = tms.cstime = tms.cutime = ticks;
+  memmove((void*)addr, &tms, sizeof(struct tms));
+  return 0;
+}
+
+uint64
+sys_uname(void) {
+  uint64 addr;
+  argaddr(0, &addr);
+  struct uname un;
+  memmove(un.sysname,     "Tomorin", UNAME_LEN);
+  memmove(un.nodename,    "Anno", UNAME_LEN);
+  memmove(un.release,     "Lana", UNAME_LEN);
+  memmove(un.version,     "Riki", UNAME_LEN);
+  memmove(un.machine,     "Soyo", UNAME_LEN);
+  memmove(un.domainname,  "!!!!!", UNAME_LEN);
+  memmove((void*)addr, &un, sizeof(struct uname));
+  return 0;
+}
+
+#include "include/vm.h"
+#include "include/proc.h"
+
+uint64
+sys_clone(void) {
+  int i, pid;
+  struct proc *np;
+  struct proc *p = myproc();
+
+  // Allocate process.
+  if((np = allocproc()) == NULL){
+    return -1;
+  }
+
+  // Copy user memory from parent to child.
+  if(uvmcopy(p->pagetable, np->pagetable, np->kpagetable, p->sz) < 0){
+    freeproc(np);
+    release(&np->lock);
+    return -1;
+  }
+  np->sz = p->sz;
+
+  np->parent = p;
+
+  // copy tracing mask from parent.
+  np->tmask = p->tmask;
+
+  // copy saved user registers.
+  *(np->trapframe) = *(p->trapframe);
+
+  uint64 stack_addr = NULL;
+  argaddr(1, &stack_addr);
+  if(stack_addr != NULL) {
+    uint64 arg = NULL;
+    uint64 func = NULL;
+    copyin(p->pagetable, (char*)&func, stack_addr, sizeof(func));
+    copyin(p->pagetable, (char*)&arg, stack_addr + 8, sizeof(arg));
+    // printf("%p\n", func);
+    np->trapframe->epc = func;
+    np->trapframe->a1 = arg;
+  }
+
+  // Cause fork to return 0 in the child.
+  np->trapframe->a0 = 0;
+
+  // increment reference counts on open file descriptors.
+  for(i = 0; i < NOFILE; i++)
+    if(p->ofile[i])
+      np->ofile[i] = filedup(p->ofile[i]);
+  np->cwd = edup(p->cwd);
+
+  safestrcpy(np->name, p->name, sizeof(p->name));
+
+  pid = np->pid;
+
+  np->state = RUNNABLE;
+
+  release(&np->lock);
+
+  return pid;
+}
+
+uint64
+sys_wait4(void)
+{
+  int pid;
+  argint(0, &pid);
+  uint64 addr;
+  argaddr(1, &addr);
+  return wait4(pid, addr);
+}
+
+uint64
+sys_sched_yield(void) {
+  yield();
+  return 0;
+}
+
+uint64
+sys_gettimeofday(void) {
+  uint64 addr;
+  argaddr(0, &addr);
+  uint64 htick = r_time();
+  struct timeval tv;
+  tv.tv_sec = htick / CLOCK_FREQ;
+  tv.tv_usec = (htick % CLOCK_FREQ) * SEC2USEC / CLOCK_FREQ;
+  // printf("%d %d\n", tv.tv_sec, tv.tv_usec);
+  memmove((char*)addr, &tv, sizeof(struct timeval));
+
+  return 0;
+}
+
+uint64
+sys_nanosleep(void)
+{
+  uint ticks0;
+
+  uint64 addr;
+  argaddr(0, &addr);
+  struct timeval tv;
+  memmove(&tv, (char*)addr, sizeof(struct timeval));
+  int n = (tv.tv_sec * SEC2USEC + tv.tv_usec) / CLOCK_FREQ;
+
+  acquire(&tickslock);
+  ticks0 = ticks;
+  while(ticks - ticks0 < n){
+    if(myproc()->killed){
+      release(&tickslock);
+      return -1;
+    }
+    sleep(&ticks, &tickslock);
+  }
+  release(&tickslock);
+  return 0;
+}

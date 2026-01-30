@@ -116,6 +116,16 @@ extern uint64 sys_remove(void);
 extern uint64 sys_trace(void);
 extern uint64 sys_sysinfo(void);
 extern uint64 sys_rename(void);
+extern uint64 sys_shutdown(void);
+extern uint64 sys_times(void);
+extern uint64 sys_uname(void);
+extern uint64 sys_clone(void);
+extern uint64 sys_wait4(void);
+extern uint64 sys_sched_yield(void);
+extern uint64 sys_gettimeofday(void);
+extern uint64 sys_nanosleep(void);
+
+
 
 static uint64 (*syscalls[])(void) = {
   [SYS_fork]        sys_fork,
@@ -144,6 +154,16 @@ static uint64 (*syscalls[])(void) = {
   [SYS_trace]       sys_trace,
   [SYS_sysinfo]     sys_sysinfo,
   [SYS_rename]      sys_rename,
+  // part 1
+  [SYS_shutdown]    sys_shutdown,
+  [SYS_times]       sys_times,
+  [SYS_uname]       sys_uname,
+  // part 3
+  [SYS_clone]       sys_clone,
+  [SYS_wait4]       sys_wait4,
+  [SYS_sched_yield] sys_sched_yield,
+  [SYS_gettimeofday]sys_gettimeofday,
+  [SYS_nanosleep]   sys_nanosleep,
 };
 
 static char *sysnames[] = {
@@ -173,6 +193,16 @@ static char *sysnames[] = {
   [SYS_trace]       "trace",
   [SYS_sysinfo]     "sysinfo",
   [SYS_rename]      "rename",
+
+  [SYS_shutdown]    "sys_shutdown",
+  [SYS_times]       "sys_times",
+  [SYS_uname]       "sys_uname",
+
+  [SYS_clone]       "sys_clone",
+  [SYS_wait4]       "sys_wait4",
+  [SYS_sched_yield] "sys_sched_yield",
+  [SYS_gettimeofday]"sys_gettimeofday",
+  [SYS_nanosleep]   "sys_nanosleep",
 };
 
 void
@@ -223,4 +253,11 @@ sys_sysinfo(void)
   }
 
   return 0;
+}
+
+#include "include/types.h"
+#include "include/sbi.h"
+uint64 sys_shutdown() {
+    sbi_shutdown();
+    return 0;
 }

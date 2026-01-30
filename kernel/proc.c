@@ -27,7 +27,7 @@ struct spinlock pid_lock;
 extern void forkret(void);
 extern void swtch(struct context*, struct context*);
 static void wakeup1(struct proc *chan);
-static void freeproc(struct proc *p);
+void freeproc(struct proc *p);
 
 extern char trampoline[]; // trampoline.S
 
@@ -123,7 +123,7 @@ allocpid() {
 // If found, initialize state required to run in the kernel,
 // and return with p->lock held.
 // If there are no free procs, or a memory allocation fails, return 0.
-static struct proc*
+struct proc*
 allocproc(void)
 {
   struct proc *p;
@@ -170,7 +170,7 @@ found:
 // free a proc structure and the data hanging from it,
 // including user pages.
 // p->lock must be held.
-static void
+void
 freeproc(struct proc *p)
 {
   if(p->trapframe)
@@ -239,6 +239,7 @@ proc_freepagetable(pagetable_t pagetable, uint64 sz)
 // a user program that calls exec("/init")
 // od -t xC initcode
 uchar initcode[] = {
+  /*
   0x17, 0x05, 0x00, 0x00, 0x13, 0x05, 0x45, 0x02,
   0x97, 0x05, 0x00, 0x00, 0x93, 0x85, 0x35, 0x02,
   0x93, 0x08, 0x70, 0x00, 0x73, 0x00, 0x00, 0x00,
@@ -246,6 +247,8 @@ uchar initcode[] = {
   0xef, 0xf0, 0x9f, 0xff, 0x2f, 0x69, 0x6e, 0x69,
   0x74, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0x00,
   0x00, 0x00, 0x00, 0x00
+  */
+ #include "include/initcode.h"
 };
 
 // uchar printhello[] = {
@@ -796,3 +799,61 @@ procnum(void)
   return num;
 }
 
+int wait4(int pid, uint64 addr_wstatus) {
+  if(pid < 0) return wait(addr_wstatus);
+  // printf("wait4()\n");
+  struct proc* myp = myproc();
+
+  acquire(&myp->lock);
+  for(struct proc *np = proc; np < &proc[NPROC]; np++) {
+    if(np->pid != pid) continue;
+    if(np->parent != myp) {
+      printf("wait4(), not a child\n");
+      return -1;
+    }
+    while(np->state != ZOMBIE) sleep(myp, &myp->lock);
+    acquire(&np->lock);
+
+    // printf("%d\n", np->xstate);
+    if(addr_wstatus != 0 && copyout2(addr_wstatus + 1, (char *)&np->xstate, sizeof(np->xstate)) < 0) {
+            release(&np->lock);
+            release(&myp->lock);
+            return -1;
+          }
+    freeproc(np);
+    release(&np->lock);
+    release(&myp->lock);
+    return pid;
+  }
+  release(&myp->lock);
+  return -1;
+}
+
+#include "include/timer.h"
+void nanosleep(void *chan, struct spinlock *lk, uint64 resume_ticks)
+{
+  struct proc *p = myproc();
+  
+  if(lk != &p->lock){  //DOC: sleeplock0
+    acquire(&p->lock);  //DOC: sleeplock1
+    release(lk);
+  }
+
+  p->chan = chan;
+  p->state = SLEEPING;
+
+  uint64 start = ticks;
+  uint64 end = start + resume_ticks;
+  int i = 0;
+  while(ticks < end && 0) {
+    printf("loop %d\n", i);
+  }
+  sched();
+
+  p->chan = 0;
+
+  if(lk != &p->lock){
+    release(&p->lock);
+    acquire(lk);
+  }
+}

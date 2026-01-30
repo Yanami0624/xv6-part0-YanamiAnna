@@ -92,4 +92,10 @@ void            procdump(void);
 uint64          procnum(void);
 void            test_proc_init(int);
 
+struct proc *allocproc(void);
+void freeproc(struct proc*);
+
+int wait4(int, uint64);
+void nanosleep(void *chan, struct spinlock *lk, uint64 resume_ticks);
+
 #endif
