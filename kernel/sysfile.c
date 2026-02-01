@@ -441,3 +441,137 @@ fail:
   if (src) eput(src);
   return -1;
 }
+
+int get_abspath(struct dirent* de, char* path_buf, int buf_size) {
+  if (de == NULL || de->parent == NULL) {
+    if (buf_size < 2) {
+      return -1;
+    }
+    strncpy(path_buf, "/", buf_size);
+    return 0;
+  }
+  if (get_abspath(de->parent, path_buf, buf_size) < 0) {
+    return -1;
+  }
+  int parent_len = strlen(path_buf);
+
+  if (parent_len > 1) {
+    if (parent_len + 1 >= buf_size) {
+      return -1;
+    }
+    path_buf[parent_len++] = '/';
+    path_buf[parent_len] = '\0';
+  }
+
+  safestrcpy(path_buf + parent_len, de->filename, buf_size - parent_len);
+  return 0;
+}
+
+#include "include/fcntl.h"
+int get_path(char* path, int fd) {
+  if(path[0] == '/') return 0;
+  if(path[0] == '.' && path[1] == '/') path += 2;
+
+  char base_path[FAT32_MAX_PATH];
+  struct dirent* base_de = NULL;
+  // 相对当前目录进行定位
+  if (fd == AT_FDCWD) {
+    base_de = myproc()->cwd;
+  }
+  else {
+    if (fd < 0 || fd >= NOFILE) {
+      return -1;
+    }
+    struct file* f = myproc()->ofile[fd];
+    if (f == NULL || !(f->ep->attribute & ATTR_DIRECTORY)) {
+      return -1;
+    }
+    base_de = f->ep;
+  }
+  if (get_abspath(base_de, base_path, FAT32_MAX_PATH) < 0) {
+    return -1;
+  }
+  char final_path[FAT32_MAX_PATH];
+
+  safestrcpy(final_path, base_path, FAT32_MAX_PATH);
+  int base_len = strlen(final_path);
+
+  if (base_len > 1) {
+    if (base_len + 1 >= sizeof(final_path)) {
+      return -1;
+    }
+    final_path[base_len++] = '/';
+    final_path[base_len] = '\0';
+  }
+
+  safestrcpy(final_path + base_len, path, FAT32_MAX_PATH - base_len);
+  safestrcpy(path, final_path, FAT32_MAX_PATH);
+
+  return 0;
+}
+
+uint64
+sys_openat(void) {
+  char path[FAT32_MAX_PATH];
+  int dirfd, flags, mode, fd;
+  struct file* f;
+  struct dirent* ep;
+
+  if (
+    argint(0, &dirfd) < 0 ||
+    argstr(1, path, FAT32_MAX_PATH) < 0 ||
+    argint(2, &flags) < 0 ||
+    argint(3, &mode) < 0
+    ) {
+    return -1;
+  }
+
+  if (strlen(path) == 0) {
+    return -1;
+  }
+
+  if (get_path(path, dirfd) < 0) {
+    return -1;
+  }
+
+  if (flags & O_CREATE) {
+    ep = create(path, T_FILE, mode);
+    if (ep == NULL) {
+      return -1;
+    }
+  }
+  else {
+    if ((ep = ename(path)) == NULL) {
+      return -1;
+    }
+    elock(ep);
+    if ((ep->attribute & ATTR_DIRECTORY) && (flags & (O_WRONLY | O_RDWR))) {
+      eunlock(ep);
+      eput(ep);
+      return -1;
+    }
+  }
+
+  if ((f = filealloc()) == NULL || (fd = fdalloc(f)) < 0) {
+    if (f) {
+      fileclose(f);
+    }
+    eunlock(ep);
+    eput(ep);
+    return -1;
+  }
+
+  if (!(ep->attribute & ATTR_DIRECTORY) && (flags & O_TRUNC)) {
+    etrunc(ep);
+  }
+
+  f->type = FD_ENTRY;
+  f->off = (flags & O_APPEND) ? ep->file_size : 0;
+  f->ep = ep;
+  f->readable = !(flags & O_WRONLY);
+  f->writable = (flags & O_WRONLY) || (flags & O_RDWR);
+
+  eunlock(ep);
+
+  return fd;
+}
