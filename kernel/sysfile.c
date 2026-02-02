@@ -193,6 +193,90 @@ uint64 sys_mkdir(void) {
   return 0;
 }
 
+int get_abspath(struct dirent* de, char* path_buf, int buf_size) {
+  if (de == NULL || de->parent == NULL) {
+    if (buf_size < 2) {
+      return -1;
+    }
+    strncpy(path_buf, "/", buf_size);
+    return 0;
+  }
+  if (get_abspath(de->parent, path_buf, buf_size) < 0) {
+    return -1;
+  }
+  int parent_len = strlen(path_buf);
+
+  if (parent_len > 1) {
+    if (parent_len + 1 >= buf_size) {
+      return -1;
+    }
+    path_buf[parent_len++] = '/';
+    path_buf[parent_len] = '\0';
+  }
+
+  safestrcpy(path_buf + parent_len, de->filename, buf_size - parent_len);
+  return 0;
+}
+
+#include "include/fcntl.h"
+int get_path(char* path, int fd) {
+  if(path[0] == '/') return 0;
+  if(path[0] == '.' && path[1] == '/') path += 2;
+
+  char base_path[FAT32_MAX_PATH];
+  struct dirent* base_de = NULL;
+  // 相对当前目录进行定位
+  if (fd == AT_FDCWD) {
+    base_de = myproc()->cwd;
+  }
+  else {
+    if (fd < 0 || fd >= NOFILE) {
+      return -1;
+    }
+    struct file* f = myproc()->ofile[fd];
+    if (f == NULL || !(f->ep->attribute & ATTR_DIRECTORY)) {
+      return -1;
+    }
+    base_de = f->ep;
+  }
+  if (get_abspath(base_de, base_path, FAT32_MAX_PATH) < 0) {
+    return -1;
+  }
+  char final_path[FAT32_MAX_PATH];
+
+  safestrcpy(final_path, base_path, FAT32_MAX_PATH);
+  int base_len = strlen(final_path);
+
+  if (base_len > 1) {
+    if (base_len + 1 >= sizeof(final_path)) {
+      return -1;
+    }
+    final_path[base_len++] = '/';
+    final_path[base_len] = '\0';
+  }
+
+  safestrcpy(final_path + base_len, path, FAT32_MAX_PATH - base_len);
+  safestrcpy(path, final_path, FAT32_MAX_PATH);
+
+  return 0;
+}
+
+uint64 sys_mkdirat(void) {
+  char path[FAT32_MAX_PATH];
+  int dirfd;
+  struct dirent* ep;
+
+  argint(0, &dirfd);
+  argstr(1, path, FAT32_MAX_PATH);
+
+  get_path(path, dirfd);
+  ep = create(path, T_DIR, 0);
+
+  eunlock(ep);
+  eput(ep);
+  return 0;
+}
+
 uint64 sys_chdir(void) {
   char path[FAT32_MAX_PATH];
   struct dirent* ep;
@@ -442,73 +526,6 @@ fail:
   return -1;
 }
 
-int get_abspath(struct dirent* de, char* path_buf, int buf_size) {
-  if (de == NULL || de->parent == NULL) {
-    if (buf_size < 2) {
-      return -1;
-    }
-    strncpy(path_buf, "/", buf_size);
-    return 0;
-  }
-  if (get_abspath(de->parent, path_buf, buf_size) < 0) {
-    return -1;
-  }
-  int parent_len = strlen(path_buf);
-
-  if (parent_len > 1) {
-    if (parent_len + 1 >= buf_size) {
-      return -1;
-    }
-    path_buf[parent_len++] = '/';
-    path_buf[parent_len] = '\0';
-  }
-
-  safestrcpy(path_buf + parent_len, de->filename, buf_size - parent_len);
-  return 0;
-}
-
-#include "include/fcntl.h"
-int get_path(char* path, int fd) {
-  if(path[0] == '/') return 0;
-  if(path[0] == '.' && path[1] == '/') path += 2;
-
-  char base_path[FAT32_MAX_PATH];
-  struct dirent* base_de = NULL;
-  // 相对当前目录进行定位
-  if (fd == AT_FDCWD) {
-    base_de = myproc()->cwd;
-  }
-  else {
-    if (fd < 0 || fd >= NOFILE) {
-      return -1;
-    }
-    struct file* f = myproc()->ofile[fd];
-    if (f == NULL || !(f->ep->attribute & ATTR_DIRECTORY)) {
-      return -1;
-    }
-    base_de = f->ep;
-  }
-  if (get_abspath(base_de, base_path, FAT32_MAX_PATH) < 0) {
-    return -1;
-  }
-  char final_path[FAT32_MAX_PATH];
-
-  safestrcpy(final_path, base_path, FAT32_MAX_PATH);
-  int base_len = strlen(final_path);
-
-  if (base_len > 1) {
-    if (base_len + 1 >= sizeof(final_path)) {
-      return -1;
-    }
-    final_path[base_len++] = '/';
-    final_path[base_len] = '\0';
-  }
-
-  safestrcpy(final_path + base_len, path, FAT32_MAX_PATH - base_len);
-  safestrcpy(path, final_path, FAT32_MAX_PATH);
-
-  return 0;
-}
 
 uint64
 sys_openat(void) {
@@ -574,4 +591,172 @@ sys_openat(void) {
   eunlock(ep);
 
   return fd;
+}
+
+uint64 sys_dup2(void) {
+  struct file* f;
+  int new;
+
+  if (argfd(0, 0, &f) < 0) return -1;
+  argint(1, &new);
+  myproc()->ofile[new] = f; 
+  filedup(f);
+  return new;
+}
+
+uint64
+sys_getdents(void) {
+  struct file *f;
+  uint64 dirp64_addr;
+  int len;
+  const int reclen = sizeof(struct linux_dirent64);
+
+  argfd(0, 0, &f);
+  argaddr(1, &dirp64_addr);
+  argint(2, &len);
+
+  int nread = 0;
+  while(nread + reclen < len) {
+    struct dirent d;
+    int cnt = 0;
+    int ret = 0;
+
+    elock(f->ep);
+    while((ret = enext(f->ep, &d, f->off, &cnt)) == 0) {
+      f->off += cnt * 32;
+    }
+    eunlock(f->ep);
+
+    if(ret == -1)
+      return nread;
+
+    struct linux_dirent64 lde;
+    lde.d_off = f->off;
+    lde.d_reclen = reclen;
+    if(d.attribute & ATTR_DIRECTORY)
+      lde.d_type = DT_DIR;
+    else
+      lde.d_type = DT_REG;
+    strncpy(lde.d_name, d.filename, FAT32_MAX_FILENAME + 1);
+
+    memmove((char*)dirp64_addr, (char*)&lde, sizeof(lde));
+
+    dirp64_addr += sizeof(lde);
+    nread += sizeof(lde);
+    f->off += cnt * 32;
+  }
+
+  return nread;
+}
+
+uint64 sys_unlinkat(void) {
+  char path[FAT32_MAX_PATH];
+  int dirfd, flags;
+  struct dirent* ep;
+
+  argint(0, &dirfd);
+  argstr(1, path, FAT32_MAX_PATH);
+  argint(2, &flags);
+
+  get_path(path, dirfd);
+
+  char* basename = path;
+  char* p = path;
+
+  while (*p) {
+    if (*p == '/') {
+      basename = p + 1;
+    }
+    p++;
+  }
+  if (strncmp(basename, ".", 1) == 0 || strncmp(basename, "..", 2) == 0) {
+    return -1;
+  }
+  ep = ename(path);
+  elock(ep);
+  if (ep->attribute & ATTR_DIRECTORY) {
+    eremove(ep);
+  }
+
+  elock(ep->parent);
+  eremove(ep);
+  eunlock(ep->parent);
+  eunlock(ep);
+  eput(ep);
+  return 0;
+}
+
+struct mount mounts[NMOUNT];
+
+int is_mounted(const struct dirent* de) {
+    for (int i = 0; i < NMOUNT; i++) {
+        if (mounts[i].used && mounts[i].de == de) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int find_mount(const char* path) {
+    for (int i = 0; i < NMOUNT; i++) {
+        if (mounts[i].used && strncmp(mounts[i].path, path, FAT32_MAX_PATH) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+uint64 
+sys_mount(void) {
+  char src[FAT32_MAX_PATH];
+  char dst[FAT32_MAX_PATH];
+  char fstype[32];
+  int flags;
+  uint64 data;
+
+  argstr(0, src, FAT32_MAX_PATH);
+  argstr(1, dst, FAT32_MAX_PATH);
+  argstr(2, fstype, sizeof(fstype));
+  argint(3, &flags);
+  argaddr(4, &data);
+
+  get_path(dst, AT_FDCWD);
+  struct dirent* dst_ep = ename(dst);
+  elock(dst_ep);
+
+  int idx = -1;
+  for (int i = 0; i < NMOUNT; i++) {
+    if (!mounts[i].used) {
+      idx = i;
+      break;
+    }
+  }
+  mounts[idx].de = edup(dst_ep);
+  mounts[idx].used = 1;
+  safestrcpy(mounts[idx].path, dst, FAT32_MAX_PATH);
+  eunlock(dst_ep);
+  eput(dst_ep);
+  return 0;
+}
+
+uint64 
+sys_umount(void) {
+  char path[FAT32_MAX_PATH];
+  int flags;
+
+    argstr(0, path, FAT32_MAX_PATH);
+    argint(1, &flags);
+
+  get_path(path, AT_FDCWD);
+  int idx = find_mount(path);
+
+  if (mounts[idx].de) {
+    eput(mounts[idx].de);
+  }
+
+  mounts[idx].de = NULL;
+  safestrcpy(mounts[idx].path, "", FAT32_MAX_PATH);
+  mounts[idx].used = 0;
+
+  return 0;
 }

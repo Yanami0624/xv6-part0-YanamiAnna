@@ -128,8 +128,12 @@ extern uint64 sys_brk(void);
 extern uint64 sys_openat(void);
 extern uint64 sys_mmap(void);
 extern uint64 sys_munmap(void);
-
-
+extern uint64 sys_dup2(void);
+extern uint64 sys_getdents(void);
+extern uint64 sys_mkdirat(void);
+extern uint64 sys_unlinkat(void);
+extern uint64 sys_mount(void);
+extern uint64 sys_umount(void);
 
 static uint64 (*syscalls[])(void) = {
   [SYS_fork]        sys_fork,
@@ -173,7 +177,13 @@ static uint64 (*syscalls[])(void) = {
   [SYS_openat]      sys_openat,
   [SYS_mmap]        sys_mmap,
   [SYS_munmap]      sys_munmap,
-
+  // part 7
+  [SYS_dup2]        sys_dup2,
+  [SYS_getdents]    sys_getdents,
+  [SYS_mkdirat]     sys_mkdirat,
+  [SYS_unlinkat]    sys_unlinkat,
+  [SYS_mount]       sys_mount,
+  [SYS_umount2]     sys_umount,
 };
 
 static char *sysnames[] = {
@@ -219,6 +229,12 @@ static char *sysnames[] = {
   [SYS_mmap]        "sys_mmap",
   [SYS_munmap]      "sys_munmap",
 
+  [SYS_dup2]        "sys_dup2",
+  [SYS_getdents]    "sys_getdents",
+  [SYS_mkdirat]     "sys_mkdirat",
+  [SYS_unlinkat]    "sys_unlinkat",
+  [SYS_mount]       "sys_mount",
+  [SYS_umount2]     "sys_umount",
 };
 
 void

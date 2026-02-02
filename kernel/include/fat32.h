@@ -69,4 +69,23 @@ struct dirent*  enameparent(char *path, char *name);
 int             eread(struct dirent *entry, int user_dst, uint64 dst, uint off, uint n);
 int             ewrite(struct dirent *entry, int user_src, uint64 src, uint off, uint n);
 
+struct linux_dirent64 {
+    uint64        d_ino;
+    uint64        d_off;
+    unsigned short d_reclen;
+    unsigned char  d_type;
+    char           d_name[];
+};
+
+#define DT_DIR 4
+#define DT_REG 8
+
+#define NMOUNT 16
+
+struct mount {
+    struct dirent* de;
+    char path[FAT32_MAX_PATH];
+    int used;
+};
+
 #endif

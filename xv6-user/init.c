@@ -9,8 +9,20 @@
 // char *argv[] = { "sh", 0 };
 char* argv[] = {0};
 char* tests[] = {
-    "mmap",
-    "munmap",
+    "dup",
+    "dup2",
+    "pipe",
+    "open",
+    "openat",
+    "close",
+    "getdents",
+    "read",
+    "mkdir_",
+    "chdir",
+    "unlink",
+    "mount",
+    "unmount",
+    "fstat",
 };
 
 int counts = sizeof(tests) / sizeof((tests)[0]);
@@ -26,7 +38,11 @@ int main(void) {
   dup(0);  // stdout
   dup(0);  // stderr
 
+  // int target = 11;
   for (int i = 0; i < counts; i++) {
+    // if(i != target) continue;
+    printf("\n[Test %d]\n", i);
+
     printf("init: starting sh\n");
     pid = fork();
     if (pid < 0) {

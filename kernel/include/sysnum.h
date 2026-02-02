@@ -12,6 +12,12 @@
 #define SYS_fstat 80     // 获取文件状态
 #define SYS_pipe 59      // 创建管道
 #define SYS_dup 23       // 复制文件描述符
+#define SYS_dup2 24
+#define SYS_getdents 61
+#define SYS_mkdirat 34
+#define SYS_unlinkat 35
+#define SYS_mount 40
+#define SYS_umount2 39
 #define SYS_mkdir 7      // 创建目录
 #define SYS_mkdirat 34   // 在指定目录下创建目录
 #define SYS_chdir 49     // 改变当前工作目录
