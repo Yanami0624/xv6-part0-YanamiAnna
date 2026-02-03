@@ -105,6 +105,8 @@ else
 	$(error Unknown testing case: $(CASE))
 endif
 
+
+
 TEST_PROGRAM := $(strip $(TEST_PROGRAM))
 
 CFLAGS += -DTEST_PROGRAM=\"$(TEST_PROGRAM)\"
@@ -301,3 +303,10 @@ dump: all
 run_test: clean dump fs 
 	make clean
 	make run
+
+local:
+	@$(MAKE) clean
+	@$(MAKE) dump
+	@$(MAKE) build
+	@$(MAKE) fs
+	@$(MAKE) run

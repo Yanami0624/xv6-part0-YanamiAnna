@@ -1,18 +1,16 @@
 // Mutual exclusion spin locks.
 
-
-#include "include/types.h"
-#include "include/param.h"
-#include "include/memlayout.h"
 #include "include/spinlock.h"
-#include "include/riscv.h"
-#include "include/proc.h"
-#include "include/intr.h"
-#include "include/printf.h"
 
-void
-initlock(struct spinlock *lk, char *name)
-{
+#include "include/intr.h"
+#include "include/memlayout.h"
+#include "include/param.h"
+#include "include/printf.h"
+#include "include/proc.h"
+#include "include/riscv.h"
+#include "include/types.h"
+
+void initlock(struct spinlock* lk, char* name) {
   lk->name = name;
   lk->locked = 0;
   lk->cpu = 0;
@@ -20,19 +18,15 @@ initlock(struct spinlock *lk, char *name)
 
 // Acquire the lock.
 // Loops (spins) until the lock is acquired.
-void
-acquire(struct spinlock *lk)
-{
-  push_off(); // disable interrupts to avoid deadlock.
-  if(holding(lk))
-    panic("acquire");
+void acquire(struct spinlock* lk) {
+  push_off();  // disable interrupts to avoid deadlock.
+  if (holding(lk)) panic("acquire");
 
   // On RISC-V, sync_lock_test_and_set turns into an atomic swap:
   //   a5 = 1
   //   s1 = &lk->locked
   //   amoswap.w.aq a5, a5, (s1)
-  while(__sync_lock_test_and_set(&lk->locked, 1) != 0)
-    ;
+  while (__sync_lock_test_and_set(&lk->locked, 1) != 0);
 
   // Tell the C compiler and the processor to not move loads or stores
   // past this point, to ensure that the critical section's memory
@@ -45,11 +39,8 @@ acquire(struct spinlock *lk)
 }
 
 // Release the lock.
-void
-release(struct spinlock *lk)
-{
-  if(!holding(lk))
-    panic("release");
+void release(struct spinlock* lk) {
+  if (!holding(lk)) panic("release");
 
   lk->cpu = 0;
 
@@ -75,10 +66,40 @@ release(struct spinlock *lk)
 
 // Check whether this cpu is holding the lock.
 // Interrupts must be off.
-int
-holding(struct spinlock *lk)
-{
+int holding(struct spinlock* lk) {
   int r;
   r = (lk->locked && lk->cpu == mycpu());
   return r;
+}
+
+semaphore pool[SEMAPOOL];
+int idx;
+
+int sema_init(int initval) {
+  semaphore* sema = pool + idx;
+  acquire(&sema->lock);
+  sema->sema = initval;
+  release(&sema->lock);
+  return idx++;
+}
+
+void sema_down(int id) {
+  semaphore* s = &pool[id];
+
+  acquire(&s->lock);
+  while (s->sema == 0) {
+    sleep(s, &s->lock);
+  }
+  s->sema--;
+  release(&s->lock);
+}
+
+extern struct proc proc[NPROC];
+void sema_up(int id) {
+  semaphore* s = &pool[id];
+
+  acquire(&s->lock);
+  s->sema++;
+  wakeup(s);
+  release(&s->lock);
 }

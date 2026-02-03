@@ -154,3 +154,32 @@ sys_trace(void)
   myproc()->tmask = mask;
   return 0;
 }
+
+uint64
+sys_sem_create(void) {
+  int val;
+  argint(0, &val);
+  int ret = sema_init(val);
+  return ret;
+}
+
+uint64
+sys_sem_destroy(void) {
+  return 0;
+}
+
+uint64
+sys_sem_p(void) {
+  int idx;
+  argint(0, &idx);
+  sema_down(idx);
+  return 0;
+}
+
+uint64
+sys_sem_v(void) {
+  int idx;
+  argint(0, &idx);
+  sema_up(idx);
+  return 0;
+}

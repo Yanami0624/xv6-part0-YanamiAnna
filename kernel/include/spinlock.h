@@ -1,30 +1,45 @@
 #ifndef __SPINLOCK_H
 #define __SPINLOCK_H
 
+#include "types.h"
+
 struct cpu;
 
 // Mutual exclusion lock.
 struct spinlock {
-  uint locked;       // Is the lock held?
+  uint locked;  // Is the lock held?
 
   // For debugging:
-  char *name;        // Name of lock.
-  struct cpu *cpu;   // The cpu holding the lock.
+  char* name;       // Name of lock.
+  struct cpu* cpu;  // The cpu holding the lock.
 };
 
-// Initialize a spinlock 
+// Initialize a spinlock
 void initlock(struct spinlock*, char*);
 
 // Acquire the spinlock
 // Must be used with release()
 void acquire(struct spinlock*);
 
-// Release the spinlock 
+// Release the spinlock
 // Must be used with acquire()
 void release(struct spinlock*);
 
-// Check whether this cpu is holding the lock 
-// Interrupts must be off 
+// Check whether this cpu is holding the lock
+// Interrupts must be off
 int holding(struct spinlock*);
+
+#define MAXOWNER 100
+
+typedef struct semaphore {
+  struct spinlock lock;
+  int sema;
+} semaphore;
+
+#define SEMAPOOL 100
+
+int sema_init(int);
+void sema_down(int);
+void sema_up(int);
 
 #endif
